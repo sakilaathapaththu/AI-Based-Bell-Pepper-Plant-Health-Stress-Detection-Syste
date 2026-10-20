@@ -174,10 +174,17 @@ def predict(image_bytes: bytes) -> dict:
     if not artifacts_ready():
         raise RuntimeError("RGB model artifacts not loaded. Check app/models/rgb/.")
 
-    with tempfile.NamedTemporaryFile(suffix=".jpg", delete=True) as tmp:
+    # delete=False + manual cleanup: on Windows, cv2.imread can't open a file
+    # that the owning Python handle is still holding open (sharing
+    # violation), so the handle must be closed before assess_image_quality
+    # reads it back by path.
+    tmp = tempfile.NamedTemporaryFile(suffix=".jpg", delete=False)
+    try:
         tmp.write(image_bytes)
-        tmp.flush()
+        tmp.close()
         quality = assess_image_quality(tmp.name)
+    finally:
+        Path(tmp.name).unlink(missing_ok=True)
 
     if not quality["accepted"]:
         raise ValueError(json.dumps({

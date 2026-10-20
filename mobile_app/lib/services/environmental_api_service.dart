@@ -10,6 +10,21 @@ class EnvironmentalApiService {
 
   final http.Client _client;
 
+  /// Calls the backend's `/environmental/auto-log` endpoint, which replays
+  /// the next simulated sensor reading, predicts on it, and saves it to
+  /// the global `environmental_auto_readings` Firestore collection. Used
+  /// by "Auto" mode to fill the reading form without manual entry.
+  Future<Map<String, dynamic>> autoLog() async {
+    final uri = Uri.parse('${ApiConfig.baseUrl}${ApiConfig.environmentalAutoLog}');
+    final response = await _client.post(uri, headers: {'Content-Type': 'application/json'});
+
+    if (response.statusCode != 200) {
+      throw Exception('Auto-log failed (${response.statusCode}): ${response.body}');
+    }
+
+    return jsonDecode(response.body) as Map<String, dynamic>;
+  }
+
   Future<Map<String, dynamic>> checkEnvironment({
     required String timestamp,
     required String growthStage,

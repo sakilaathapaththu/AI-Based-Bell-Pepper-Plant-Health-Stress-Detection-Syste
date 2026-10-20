@@ -45,6 +45,9 @@ class _CheckCurrentEnvironmentScreenState
   bool _isSavingPrediction = false;
   bool _predictionSaved = false;
 
+  bool _isAutoMode = false;
+  bool _isFetchingAutoReading = false;
+
   final _apiService = EnvironmentalApiService();
   final _repository = EnvironmentalRepository();
 
@@ -61,6 +64,36 @@ class _CheckCurrentEnvironmentScreenState
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  void _setMode(bool autoMode) {
+    setState(() => _isAutoMode = autoMode);
+    if (!autoMode) return;
+    _handleFetchAutoReading();
+  }
+
+  Future<void> _handleFetchAutoReading() async {
+    setState(() => _isFetchingAutoReading = true);
+    try {
+      final reading = await _apiService.autoLog();
+
+      final growthStage = reading['growth_stage'] as String?;
+      _airTempController.text = (reading['air_temperature_c'] as num).toString();
+      _humidityController.text = (reading['relative_humidity_pct'] as num).toString();
+      _lightController.text = (reading['light_intensity_lux'] as num).toString();
+      _soilTempController.text = (reading['soil_temperature_c'] as num).toString();
+
+      if (!mounted) return;
+      setState(() {
+        if (growthStage != null && _growthStages.contains(growthStage)) {
+          _growthStage = growthStage;
+        }
+      });
+    } catch (error) {
+      _showError('Could not fetch auto reading: $error');
+    } finally {
+      if (mounted) setState(() => _isFetchingAutoReading = false);
+    }
   }
 
   Future<void> _handleAnalyze() async {
@@ -241,6 +274,49 @@ class _CheckCurrentEnvironmentScreenState
           style: AppTextStyles.screenSubtitle,
         ),
         const SizedBox(height: 22),
+        Row(
+          children: [
+            Expanded(
+              child: _ModeButton(
+                label: 'Manual',
+                isSelected: !_isAutoMode,
+                onTap: () => _setMode(false),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _ModeButton(
+                label: 'Auto',
+                isSelected: _isAutoMode,
+                onTap: () => _setMode(true),
+              ),
+            ),
+          ],
+        ),
+        if (_isAutoMode) ...[
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  _isFetchingAutoReading
+                      ? 'Fetching latest sensor reading…'
+                      : 'Values below were auto-filled from the latest sensor reading. You can still edit them.',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.subtitleGrey,
+                  ),
+                ),
+              ),
+              IconButton(
+                onPressed: _isFetchingAutoReading ? null : _handleFetchAutoReading,
+                icon: const Icon(Icons.refresh, color: AppColors.primaryGreen),
+              ),
+            ],
+          ),
+        ],
+        const SizedBox(height: 14),
         ReadingInputCard(
           badge: 'T',
           label: 'Air Temperature (°C)',
@@ -294,6 +370,43 @@ class _CheckCurrentEnvironmentScreenState
           isLoading: _isLoading,
         ),
       ],
+    );
+  }
+}
+
+/// Manual/Auto segmented toggle button used above the reading-entry form.
+class _ModeButton extends StatelessWidget {
+  const _ModeButton({
+    required this.label,
+    required this.isSelected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: isSelected ? AppColors.primaryGreen : AppColors.featureIconBackground,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 13.5,
+            fontWeight: FontWeight.w700,
+            color: isSelected ? Colors.white : AppColors.titleDark,
+          ),
+        ),
+      ),
     );
   }
 }

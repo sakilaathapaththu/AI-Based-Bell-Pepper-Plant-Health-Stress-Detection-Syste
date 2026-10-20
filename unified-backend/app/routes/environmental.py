@@ -3,7 +3,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from app.services import environmental_service
+from app.services import environmental_autolog_service, environmental_service
 
 router = APIRouter(prefix="/environmental", tags=["environmental"])
 
@@ -39,6 +39,18 @@ class PredictRequest(BaseModel):
 @router.get("/health")
 def health() -> dict:
     return {"artifacts_loaded": environmental_service.artifacts_ready()}
+
+
+@router.post("/auto-log")
+def auto_log() -> dict:
+    """Replays the next simulated sensor reading, predicts on it, and
+    writes it to the global `environmental_auto_readings` Firestore
+    collection. Mobile app's "Auto" mode calls this to populate the
+    reading-entry form without the user typing anything in."""
+    try:
+        return environmental_autolog_service.auto_log()
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @router.post("/check-environment")

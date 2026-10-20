@@ -154,9 +154,14 @@ def predict(image_bytes: bytes, plant_id: str | None = None) -> dict:
     if not artifacts_ready():
         raise RuntimeError("Thermal model artifacts not loaded. Check app/models/thermal/.")
 
-    with tempfile.NamedTemporaryFile(suffix=".png", delete=True) as tmp:
+    # delete=False + manual cleanup: on Windows, cv2.imread can't open a file
+    # that the owning Python handle is still holding open (sharing
+    # violation), so the handle must be closed before assess_image_quality/
+    # extract_features read it back by path.
+    tmp = tempfile.NamedTemporaryFile(suffix=".png", delete=False)
+    try:
         tmp.write(image_bytes)
-        tmp.flush()
+        tmp.close()
         quality = assess_image_quality(tmp.name)
 
         if not quality["accepted"]:
@@ -167,6 +172,8 @@ def predict(image_bytes: bytes, plant_id: str | None = None) -> dict:
             }))
 
         thermal_features = extract_features(tmp.name)
+    finally:
+        Path(tmp.name).unlink(missing_ok=True)
 
     image_tensor = preprocess_image_bytes(image_bytes)
     batch = tf.expand_dims(image_tensor, axis=0)

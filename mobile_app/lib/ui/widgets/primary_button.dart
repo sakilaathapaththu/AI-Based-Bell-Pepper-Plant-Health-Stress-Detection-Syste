@@ -39,7 +39,10 @@ class PrimaryButton extends StatelessWidget {
                   valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
                 ),
               )
-            : Text(label, style: AppTextStyles.primaryButtonLabel),
+            : FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(label, maxLines: 1, style: AppTextStyles.primaryButtonLabel),
+              ),
       ),
     );
   }
