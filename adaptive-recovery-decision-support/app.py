@@ -24,6 +24,7 @@ from pydantic import BaseModel
 
 import decision_engine
 import explanation
+import verification
 
 app = FastAPI(title="Adaptive Recovery Decision Support System (Component 4) API")
 
@@ -54,6 +55,16 @@ def generate_recovery_plan(request: RecoveryPlanRequest) -> dict:
 
     farmer_explanation = explanation.generate_farmer_explanation(decision)
 
+    # Advisory-only: runs after the rule-engine decision already exists and
+    # never changes any field above. See verification.py's module docstring
+    # for the full safety rationale (mirrors explanation.py's existing
+    # fallback-on-failure pattern).
+    verification_result = verification.verify_decision(
+        decision=decision,
+        evidence=decision["supporting_evidence"],
+        severity_shadow=decision.get("ml_severity_shadow_prediction"),
+    )
+
     return {
         "plant_id": decision["plant_id"],
         "recommended_action": decision["recommended_action"],
@@ -61,6 +72,8 @@ def generate_recovery_plan(request: RecoveryPlanRequest) -> dict:
         "why_this_action": farmer_explanation["text"],
         "why_this_action_source": farmer_explanation["source"],
         "supporting_evidence": decision["supporting_evidence"],
+        "ml_severity_shadow_prediction": decision["ml_severity_shadow_prediction"],
+        "verification": verification_result,
         "details": {
             "primary_problem": decision["primary_problem"],
             "severity": decision["severity"],

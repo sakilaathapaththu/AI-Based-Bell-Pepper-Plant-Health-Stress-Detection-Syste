@@ -17,6 +17,8 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from app.services import severity_model_service, verification_service
+
 load_dotenv(Path(__file__).resolve().parent.parent.parent / ".env")
 
 GEMINI_API_KEY_ENV_VAR = "GEMINI_API_KEY"
@@ -179,13 +181,19 @@ def _normalize_thermal(thermal_payload: dict | None) -> tuple[dict | None, bool,
     return evidence, False, confound
 
 
-def _normalize_environmental(environmental_payload: dict | None) -> tuple[str, str, str | None]:
+def _normalize_environmental(environmental_payload: dict | None) -> tuple[str, str, str | None, dict | None]:
+    """raw_sensor_features is a NEW, purely additive extraction (added
+    alongside the Severity shadow ML model - see severity_model_service.py)
+    of the Environmental component's own "current_environment" sub-object.
+    It changes no existing rule/behavior - consumed only to build the
+    severity shadow model's feature dict, never by apply_rules()."""
     if not environmental_payload:
-        return DEFAULT_ENVIRONMENTAL_STRESS_CLASS, DEFAULT_GROWTH_STAGE, None
+        return DEFAULT_ENVIRONMENTAL_STRESS_CLASS, DEFAULT_GROWTH_STAGE, None, None
     env_class = environmental_payload.get("stress_type") or DEFAULT_ENVIRONMENTAL_STRESS_CLASS
     growth_stage = environmental_payload.get("growth_stage") or DEFAULT_GROWTH_STAGE
     risk_60m_level = (environmental_payload.get("risk_60m") or {}).get("level")
-    return env_class, growth_stage, risk_60m_level
+    raw_sensor_features = environmental_payload.get("current_environment")
+    return env_class, growth_stage, risk_60m_level, raw_sensor_features
 
 
 def fuse_inputs(rgb_payload: dict | None, thermal_payload: dict | None, environmental_payload: dict | None) -> dict:
@@ -199,7 +207,9 @@ def fuse_inputs(rgb_payload: dict | None, thermal_payload: dict | None, environm
     if thermal_evidence:
         evidence_items.append(thermal_evidence)
 
-    environmental_stress_class, growth_stage, risk_60m_level = _normalize_environmental(environmental_payload)
+    environmental_stress_class, growth_stage, risk_60m_level, raw_sensor_features = _normalize_environmental(
+        environmental_payload
+    )
 
     if thermal_heat_signal and environmental_stress_class == DEFAULT_ENVIRONMENTAL_STRESS_CLASS:
         environmental_stress_class = "Heat Stress"
@@ -218,6 +228,7 @@ def fuse_inputs(rgb_payload: dict | None, thermal_payload: dict | None, environm
         "evidence": evidence_items,
         "possible_environmental_confound": thermal_confound,
         "risk_60m_level": risk_60m_level,
+        "raw_sensor_features": raw_sensor_features,
     }
 
 
@@ -289,6 +300,23 @@ def apply_rules(flags: dict[str, bool], severities: dict[str, str], growth_stage
     }
 
 
+def _build_severity_shadow_features(fused: dict, primary_problem_display: str) -> dict:
+    """Builds the exact feature dict severity_model_service.py's artifact
+    expects, from values fuse_inputs() already computed - mirrors
+    adaptive-recovery-decision-support/decision_engine.py's
+    _build_severity_shadow_features exactly."""
+    raw_sensor_features = fused.get("raw_sensor_features") or {}
+    return {
+        "Primary_Problem": primary_problem_display,
+        "Growth_Stage": fused["growth_stage"],
+        "Environmental_Stress_Class": fused["environmental_stress_class"],
+        "Air_Temperature_C": raw_sensor_features.get("air_temperature_c"),
+        "Relative_Humidity_pct": raw_sensor_features.get("relative_humidity_pct"),
+        "Light_Intensity_lux": raw_sensor_features.get("light_intensity_lux"),
+        "Soil_Temperature_C": raw_sensor_features.get("soil_temperature_c"),
+    }
+
+
 def generate_recovery_plan(plant_id: str | None, rgb_result: dict | None, thermal_result: dict | None, environmental_result: dict | None) -> dict:
     fused = fuse_inputs(rgb_result, thermal_result, environmental_result)
     decision = apply_rules(
@@ -299,7 +327,27 @@ def generate_recovery_plan(plant_id: str | None, rgb_result: dict | None, therma
         risk_60m_level=fused["risk_60m_level"],
     )
 
+    # Severity SHADOW prediction - computed AFTER apply_rules() has already
+    # produced the authoritative decision. Logged under a separate key,
+    # NEVER read back into apply_rules()'s inputs, NEVER overwrites
+    # decision["severity"]/["priority"]/["recommended_action"]. See
+    # severity_model_service.py's module docstring for the full fail-safe
+    # contract (missing/corrupted artifact, missing native deps, etc. all
+    # degrade to a status field, never an exception).
+    shadow_features = _build_severity_shadow_features(fused, decision["primary_problem"])
+    ml_severity_shadow_prediction = severity_model_service.predict_severity_shadow(shadow_features)
+
     farmer_explanation = generate_farmer_explanation(decision, fused["evidence"])
+
+    # Gemini consistency verification - advisory-only, runs AFTER the rule
+    # decision and farmer explanation already exist. See
+    # verification_service.py's module docstring; fails safe to
+    # "unchecked" and never alters any field above.
+    verification_result = verification_service.verify_decision(
+        decision=decision,  # apply_rules() already includes environmental_context/growth_stage
+        evidence=fused["evidence"],
+        severity_shadow=ml_severity_shadow_prediction,
+    )
 
     return {
         "plant_id": plant_id,
@@ -308,6 +356,8 @@ def generate_recovery_plan(plant_id: str | None, rgb_result: dict | None, therma
         "why_this_action": farmer_explanation["text"],
         "why_this_action_source": farmer_explanation["source"],
         "supporting_evidence": fused["evidence"],
+        "ml_severity_shadow_prediction": ml_severity_shadow_prediction,
+        "verification": verification_result,
         "details": {
             "primary_problem": decision["primary_problem"],
             "severity": decision["severity"],

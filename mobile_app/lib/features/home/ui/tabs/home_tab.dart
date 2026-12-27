@@ -18,7 +18,11 @@ import 'package:bell_pepper_app/ui/widgets/glow_circle.dart';
 /// module screen) so the shared top bar and bottom nav stay visible instead
 /// of being covered by a pushed route.
 class HomeTab extends StatefulWidget {
-  const HomeTab({super.key});
+  const HomeTab({this.resetSignal, super.key});
+
+  /// Bumped by the parent (e.g. when the bottom nav's Home icon is tapped)
+  /// to force this tab back to the dashboard grid, discarding any open module.
+  final Listenable? resetSignal;
 
   @override
   State<HomeTab> createState() => _HomeTabState();
@@ -26,6 +30,33 @@ class HomeTab extends StatefulWidget {
 
 class _HomeTabState extends State<HomeTab> {
   DashboardModule? _openModule;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.resetSignal?.addListener(_handleResetSignal);
+  }
+
+  @override
+  void didUpdateWidget(covariant HomeTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.resetSignal != widget.resetSignal) {
+      oldWidget.resetSignal?.removeListener(_handleResetSignal);
+      widget.resetSignal?.addListener(_handleResetSignal);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.resetSignal?.removeListener(_handleResetSignal);
+    super.dispose();
+  }
+
+  void _handleResetSignal() {
+    if (_openModule != null) {
+      setState(() => _openModule = null);
+    }
+  }
 
   void _handleModuleTap(BuildContext context, DashboardModule module) {
     if (module.status != ModuleStatus.implemented) {

@@ -88,19 +88,30 @@ def _normalize_thermal(thermal_payload: dict | None) -> tuple[dict | None, bool,
     return evidence, False, confound
 
 
-def _normalize_environmental(environmental_payload: dict | None) -> tuple[str, str, str | None]:
-    """Returns (environmental_stress_class, growth_stage, risk_60m_level).
+def _normalize_environmental(environmental_payload: dict | None) -> tuple[str, str, str | None, dict | None]:
+    """Returns (environmental_stress_class, growth_stage, risk_60m_level,
+    raw_sensor_features).
 
     risk_60m_level feeds ONLY the Rule 4b priority-escalation enhancement
     (see knowledge_base.escalate_priority_for_forecast_risk) - it is not
-    part of the reverse-engineered reference-dataset rules."""
+    part of the reverse-engineered reference-dataset rules.
+
+    raw_sensor_features is a NEW, purely additive extraction (added
+    alongside the Severity shadow ML model - see severity_model.py) of the
+    Environmental component's own "current_environment" sub-object (see
+    environmental-stress-prediction/app.py), which already carries
+    air_temperature_c/relative_humidity_pct/light_intensity_lux/
+    soil_temperature_c. It changes no existing rule/behavior - it is
+    consumed only by decision_engine.py to build the severity shadow
+    model's feature dict, never by knowledge_base.apply_rules()."""
     if not environmental_payload:
-        return config.DEFAULT_ENVIRONMENTAL_STRESS_CLASS, config.DEFAULT_GROWTH_STAGE, None
+        return config.DEFAULT_ENVIRONMENTAL_STRESS_CLASS, config.DEFAULT_GROWTH_STAGE, None, None
 
     env_class = environmental_payload.get("stress_type") or config.DEFAULT_ENVIRONMENTAL_STRESS_CLASS
     growth_stage = environmental_payload.get("growth_stage") or config.DEFAULT_GROWTH_STAGE
     risk_60m_level = (environmental_payload.get("risk_60m") or {}).get("level")
-    return env_class, growth_stage, risk_60m_level
+    raw_sensor_features = environmental_payload.get("current_environment")
+    return env_class, growth_stage, risk_60m_level, raw_sensor_features
 
 
 def fuse_inputs(
@@ -120,7 +131,9 @@ def fuse_inputs(
     if thermal_evidence:
         evidence_items.append(thermal_evidence)
 
-    environmental_stress_class, growth_stage, risk_60m_level = _normalize_environmental(environmental_payload)
+    environmental_stress_class, growth_stage, risk_60m_level, raw_sensor_features = _normalize_environmental(
+        environmental_payload
+    )
 
     # If Thermal independently detected a heat signature but the
     # environmental sensor component reported no significant stress (or
@@ -145,4 +158,5 @@ def fuse_inputs(
         "evidence": evidence_items,
         "possible_environmental_confound": thermal_confound,
         "risk_60m_level": risk_60m_level,
+        "raw_sensor_features": raw_sensor_features,
     }

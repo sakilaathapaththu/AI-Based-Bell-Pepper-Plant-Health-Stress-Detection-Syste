@@ -1,0 +1,16 @@
+{
+  "model_version": "severity_shadow_v1",
+  "algorithm": "gradient_boosting_xgboost",
+  "training_timestamp_utc": "2026-12-27T05:48:40.275161+00:00",
+  "dataset_path": "/Users/user/Desktop/sakila/AI-Based-Bell-Pepper-Plant-Health-Stress-Detection-Syste/adaptive-recovery-decision-support/dataset/Component_4_Recovery_Plan_500_Cases (1)   - corrected.xlsx",
+  "dataset_sha256": "c82bdd87838166a759fbbbfa5f232397bfd2dc10d713e66515f4336503552a42",
+  "n_training_rows": 447,
+  "n_folds": 5,
+  "random_seed": 42,
+  "cv_mean_macro_f1": 0.451209917700531,
+  "cv_mean_weighted_f1": 0.6964700074321447,
+  "stronger_baseline_mean_macro_f1": 0.42171811892899685,
+  "beats_stronger_baseline": true,
+  "data_provenance": "Synthetic/illustrative reference dataset (500 cases), NOT measured field observations. Expert_Validation column in the source spreadsheet is 'Pending expert validation' for all rows. This model reproduces the reference dataset's expert-designed severity pattern - it is NOT validated against real-world agronomic outcomes, and must not be described as such. Shadow-mode only: predictions are logged for comparison and never override knowledge_base.py's rule-based severity/priority/action decisions.",
+  "shadow_mode": true
+}

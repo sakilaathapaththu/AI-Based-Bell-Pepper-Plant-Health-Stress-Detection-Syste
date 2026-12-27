@@ -1,0 +1,56 @@
+{
+  "categorical_features": [
+    "Primary_Problem",
+    "Growth_Stage",
+    "Environmental_Stress_Class"
+  ],
+  "numeric_features": [
+    "Air_Temperature_C",
+    "Relative_Humidity_pct",
+    "Light_Intensity_lux",
+    "Soil_Temperature_C"
+  ],
+  "feature_columns_order": [
+    "Primary_Problem",
+    "Growth_Stage",
+    "Environmental_Stress_Class",
+    "Air_Temperature_C",
+    "Relative_Humidity_pct",
+    "Light_Intensity_lux",
+    "Soil_Temperature_C"
+  ],
+  "target_column": "Severity",
+  "known_classes": {
+    "Primary_Problem": [
+      "Water Deficit",
+      "Thrips",
+      "Aphid",
+      "Nutrient Deficiency",
+      "Healthy"
+    ],
+    "Growth_Stage": [
+      "Seedling",
+      "Vegetative",
+      "Flowering",
+      "Fruit Development",
+      "Fruit Maturation"
+    ],
+    "Environmental_Stress_Class": [
+      "No Significant Environmental Stress",
+      "Heat Stress",
+      "Cold Stress",
+      "High Humidity Stress",
+      "Low Humidity Stress",
+      "High Light Stress",
+      "Low Light Stress",
+      "Root-Zone Heat Stress",
+      "Root-Zone Cold Stress",
+      "Combined Environmental Stress"
+    ]
+  },
+  "severity_classes": [
+    "High",
+    "Low",
+    "Medium"
+  ]
+}

@@ -7,7 +7,7 @@
 class ApiConfig {
   const ApiConfig._();
 
-  static const String baseUrl = 'https://a77f-2402-d000-8110-23fa-186-6c21-7b37-e179.ngrok-free.app';
+  static const String baseUrl = 'https://b0ca-212-104-227-125.ngrok-free.app';
 
   static const String health = '/health';
 

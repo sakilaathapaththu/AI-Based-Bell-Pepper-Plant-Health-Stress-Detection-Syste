@@ -17,8 +17,13 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
+class _HomeResetSignal extends ChangeNotifier {
+  void fire() => notifyListeners();
+}
+
 class _HomeScreenState extends State<HomeScreen> {
   int _tabIndex = 0;
+  final _HomeResetSignal _homeResetSignal = _HomeResetSignal();
 
   static const _navItems = [
     AppNavItem(label: 'Home', icon: Icons.home_rounded),
@@ -27,24 +32,37 @@ class _HomeScreenState extends State<HomeScreen> {
     AppNavItem(label: 'Settings', icon: Icons.settings_rounded),
   ];
 
-  static const _tabs = [
-    HomeTab(),
-    ComingSoonTab(
+  late final _tabs = [
+    HomeTab(resetSignal: _homeResetSignal),
+    const ComingSoonTab(
       icon: Icons.insights_rounded,
       title: 'Insights',
       message: 'Trends and alerts across your greenhouse are coming soon.',
     ),
-    ComingSoonTab(
+    const ComingSoonTab(
       icon: Icons.bar_chart_rounded,
       title: 'Data',
       message: 'Historical sensor and prediction data will live here.',
     ),
-    ComingSoonTab(
+    const ComingSoonTab(
       icon: Icons.settings_rounded,
       title: 'Settings',
       message: 'App preferences and account settings are coming soon.',
     ),
   ];
+
+  void _handleNavTap(int index) {
+    if (index == 0) {
+      _homeResetSignal.fire();
+    }
+    setState(() => _tabIndex = index);
+  }
+
+  @override
+  void dispose() {
+    _homeResetSignal.dispose();
+    super.dispose();
+  }
 
   void _openProfile() {
     Navigator.of(context).push(
@@ -75,7 +93,7 @@ class _HomeScreenState extends State<HomeScreen> {
       bottomNavigationBar: AppBottomNav(
         items: _navItems,
         currentIndex: _tabIndex,
-        onTap: (index) => setState(() => _tabIndex = index),
+        onTap: _handleNavTap,
       ),
     );
   }
