@@ -22,6 +22,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import joblib
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from sklearn.dummy import DummyClassifier, DummyRegressor
@@ -41,6 +44,7 @@ BASE_DIR = Path(__file__).resolve().parent
 DATASET_PATH = BASE_DIR / "Dataset" / "model_training_table.csv"
 LABELS_MANUAL_PATH = BASE_DIR / "labels_manual.csv"
 MODEL_DIR = BASE_DIR / "model"
+REPORTS_DIR = BASE_DIR / "reports"
 
 RANDOM_SEED = 42
 
@@ -234,6 +238,120 @@ def evaluate_regressor(model, X_test, y_test) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# Reports: accuracy table + classification diagrams, saved as images under
+# reports/ so results can be inspected without re-running training.
+# ---------------------------------------------------------------------------
+
+def build_accuracy_table(all_metrics: dict) -> pd.DataFrame:
+    rows = []
+    for run_key, metrics in all_metrics.items():
+        horizon, target_kind, model_name = run_key.split("_", 2)
+        if "classification_report" in metrics:
+            report = metrics["classification_report"]
+            rows.append(
+                {
+                    "horizon": horizon,
+                    "target": target_kind,
+                    "model": model_name,
+                    "accuracy": report["accuracy"],
+                    "macro_f1": report["macro avg"]["f1-score"],
+                    "weighted_f1": report["weighted avg"]["f1-score"],
+                    "macro_precision": report["macro avg"]["precision"],
+                    "macro_recall": report["macro avg"]["recall"],
+                }
+            )
+        elif "mean_absolute_error" in metrics:
+            rows.append(
+                {
+                    "horizon": horizon,
+                    "target": target_kind,
+                    "model": model_name,
+                    "mean_absolute_error": metrics["mean_absolute_error"],
+                }
+            )
+    return pd.DataFrame(rows)
+
+
+def save_dataframe_as_image(df: pd.DataFrame, path: Path, title: str) -> None:
+    fig_height = max(1.5, 0.4 * (len(df) + 1))
+    fig, ax = plt.subplots(figsize=(max(8, 1.4 * len(df.columns)), fig_height))
+    ax.axis("off")
+    ax.set_title(title, fontsize=12, fontweight="bold", pad=12)
+    table = ax.table(
+        cellText=df.round(3).astype(str).values,
+        colLabels=df.columns,
+        loc="center",
+        cellLoc="center",
+    )
+    table.auto_set_font_size(False)
+    table.set_fontsize(9)
+    table.scale(1, 1.4)
+    fig.tight_layout()
+    fig.savefig(path, dpi=150, bbox_inches="tight")
+    plt.close(fig)
+
+
+def save_confusion_matrix_image(cm: list, class_labels: list, path: Path, title: str) -> None:
+    cm = np.array(cm)
+    fig, ax = plt.subplots(figsize=(max(4, 0.8 * len(class_labels) + 2), max(4, 0.8 * len(class_labels) + 2)))
+    im = ax.imshow(cm, cmap="Blues")
+    ax.set_title(title, fontsize=11, fontweight="bold")
+    ax.set_xlabel("Predicted label")
+    ax.set_ylabel("True label")
+    ax.set_xticks(range(len(class_labels)))
+    ax.set_yticks(range(len(class_labels)))
+    ax.set_xticklabels(class_labels, rotation=45, ha="right")
+    ax.set_yticklabels(class_labels)
+    threshold = cm.max() / 2 if cm.max() else 0
+    for i in range(cm.shape[0]):
+        for j in range(cm.shape[1]):
+            ax.text(
+                j, i, str(cm[i, j]),
+                ha="center", va="center",
+                color="white" if cm[i, j] > threshold else "black",
+            )
+    fig.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
+    fig.tight_layout()
+    fig.savefig(path, dpi=150, bbox_inches="tight")
+    plt.close(fig)
+
+
+def generate_reports(all_metrics: dict, trained_models: dict, splits: dict, feature_columns: list[str]) -> None:
+    REPORTS_DIR.mkdir(exist_ok=True)
+
+    accuracy_table = build_accuracy_table(all_metrics)
+    accuracy_table.to_csv(REPORTS_DIR / "accuracy_table.csv", index=False)
+    save_dataframe_as_image(
+        accuracy_table, REPORTS_DIR / "accuracy_table.png", "Model Comparison - Accuracy / F1 / MAE"
+    )
+
+    for (horizon, target_kind), model in trained_models.items():
+        if target_kind == "risk_score":
+            continue  # regression target - no confusion matrix
+        cols = TARGETS[horizon]
+        target_col = cols[target_kind]
+        X_test, y_test = splits["test"][feature_columns], splits["test"][target_col]
+        y_pred = model.predict(X_test)
+        class_labels = sorted(pd.unique(pd.concat([y_test, pd.Series(y_pred)])))
+        cm = confusion_matrix(y_test, y_pred, labels=class_labels).tolist()
+        save_confusion_matrix_image(
+            cm, class_labels,
+            REPORTS_DIR / f"confusion_matrix_{horizon}min_{target_kind}.png",
+            f"Confusion Matrix - {target_kind} ({horizon}min horizon)",
+        )
+
+        report_df = pd.DataFrame(
+            classification_report(y_test, y_pred, zero_division=0, output_dict=True)
+        ).transpose().reset_index().rename(columns={"index": "class"})
+        save_dataframe_as_image(
+            report_df, REPORTS_DIR / f"classification_report_{horizon}min_{target_kind}.png",
+            f"Classification Report - {target_kind} ({horizon}min horizon)",
+        )
+
+    print(f"Reports saved to {REPORTS_DIR}")
+
+
+# ---------------------------------------------------------------------------
 # Step 21: Save artifacts
 # ---------------------------------------------------------------------------
 
@@ -327,6 +445,8 @@ def run() -> None:
 
     save_artifacts(trained_models, growth_stage_categories, feature_columns, all_metrics)
     print(f"Artifacts saved to {MODEL_DIR}")
+
+    generate_reports(all_metrics, trained_models, splits, feature_columns)
 
 
 if __name__ == "__main__":
